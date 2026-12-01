@@ -38,6 +38,8 @@ while [[ $# > 0 ]] ; do
 	[[ $# > 0 ]] && shift;
 done
 
+SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo "Deploying to vcpkg github repo"
 
 [ ! -z "$reponame" ] || error "--repo option is not given";
@@ -58,7 +60,7 @@ rm -rf $repo
 [ ! -z "$MYCI_GIT_PASSWORD" ] || error "MYCI_GIT_PASSWORD is not set";
 
 echo "clone vcpkg repo from github"
-GIT_ASKPASS=myci-git-askpass.sh git clone https://$MYCI_GIT_USERNAME@github.com/$owner/$repo.git || error "'git clone' failed";
+GIT_ASKPASS="${SCRIPT_DIR}/myci-git-askpass.sh" git -c credential.helper= clone https://$MYCI_GIT_USERNAME@github.com/$owner/$repo.git || error "'git clone' failed";
 
 echo "copy port files to the repo"
 mkdir -p $repo/ports
@@ -74,11 +76,11 @@ git add ports/
 git commit --message="add new port"
 
 echo "update vcpkg repo versions database"
-vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./versions x-add-version --all --verbose
+vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./versions x-add-version --all
 
 echo "commit updated versions database"
 git add .
 git commit --message="update versions database"
 
 echo "push vcpkg repo"
-GIT_ASKPASS=myci-git-askpass.sh git push
+GIT_ASKPASS="${SCRIPT_DIR}/myci-git-askpass.sh" git -c credential.helper= push

@@ -74,7 +74,7 @@ Write-Host "clone vcpkg repo from github"
 # use an absolute path for the askpass script so git can resolve it
 $askpassPath = Join-Path (Resolve-Path $PSScriptRoot) "myci-git-askpass.ps1"
 $env:GIT_ASKPASS = $askpassPath.Replace("\", "/")
-git clone "https://$GitUsername@github.com/$owner/$repo.git"
+git -c credential.helper= clone "https://$GitUsername@github.com/$owner/$repo.git"
 if ($LASTEXITCODE -ne 0) { error "'git clone' failed" }
 
 Write-Host "copy port files to the repo"
@@ -92,7 +92,7 @@ git commit --message="add new port"
 Write-Host "update vcpkg repo versions database"
 # only the deployed port is expected to change: all other ports are already
 # registered in the versions database, so --all adds nothing for them
-vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./versions x-add-version --all --verbose
+vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./versions x-add-version --all
 if ($LASTEXITCODE -ne 0) { error "'x-add-version' failed" }
 
 Write-Host "commit updated versions database"
@@ -100,7 +100,7 @@ git add .
 git commit --message="update versions database"
 
 Write-Host "push vcpkg repo"
-git push
+git -c credential.helper= push
 if ($LASTEXITCODE -ne 0) { error "'git push' failed" }
 
 Pop-Location
