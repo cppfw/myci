@@ -17,7 +17,7 @@ while [[ $# > 0 ]] ; do
             echo "  --repo      repository on github, with owner part."
             echo "  --port-dir  path to vcpkg package port directory, the one which contains portfile.cmake."
             echo " "
-			echo "GitHub username and access token should be in MYCI_GIT_USERNAME and MYCI_GIT_PASSWORD environment variables."
+			echo "GitHub access token should be in MYCI_GIT_PASSWORD environment variable."
 			echo " "
 			echo "Example:"
 			echo "  $(basename $0) --repo cppfw/vcpkg-repo --port-dir vcpkg/overlay/myport"
@@ -56,11 +56,15 @@ echo "owner: ${owner}, repo: ${repo}"
 # clean if needed
 rm -rf $repo
 
-[ ! -z "$MYCI_GIT_USERNAME" ] || error "MYCI_GIT_USERNAME is not set";
 [ ! -z "$MYCI_GIT_PASSWORD" ] || error "MYCI_GIT_PASSWORD is not set";
 
+# send the token as an Authorization header (not embedded in the URL) via
+# git's http.extraheader, which is the same mechanism actions/checkout uses;
+# this avoids relying on GIT_ASKPASS, which does not work reliably on windows
+auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$MYCI_GIT_PASSWORD" | base64 | tr -d '\n')"
+
 echo "clone vcpkg repo from github"
-GIT_ASKPASS="${SCRIPT_DIR}/myci-git-askpass.sh" git -c credential.helper= clone https://$MYCI_GIT_USERNAME@github.com/$owner/$repo.git || error "'git clone' failed";
+git -c credential.helper= -c "http.extraheader=$auth_header" clone https://github.com/$owner/$repo.git || error "'git clone' failed";
 
 echo "copy port files to the repo"
 mkdir -p $repo/ports
@@ -83,4 +87,4 @@ git add .
 git commit --message="update versions database"
 
 echo "push vcpkg repo"
-GIT_ASKPASS="${SCRIPT_DIR}/myci-git-askpass.sh" git -c credential.helper= push
+git -c credential.helper= -c "http.extraheader=$auth_header" push
