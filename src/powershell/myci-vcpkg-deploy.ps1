@@ -13,6 +13,10 @@ param(
 
     [Parameter(Mandatory=$False)]
     [String]
+    $GitUsername = $env:MYCI_GIT_USERNAME,
+
+    [Parameter(Mandatory=$False)]
+    [String]
     $GitPassword = $env:MYCI_GIT_PASSWORD
 )
 
@@ -34,7 +38,7 @@ function usage() {
     Write-Host "  -Repo        repository on github, with owner part."
     Write-Host "  -PortDir     path to vcpkg package port directory, the one which contains portfile.cmake."
     Write-Host " "
-    Write-Host "GitHub access token should be in MYCI_GIT_PASSWORD environment variable."
+    Write-Host "GitHub username and access token should be in MYCI_GIT_USERNAME and MYCI_GIT_PASSWORD environment variables."
     Write-Host " "
     Write-Host "Example:"
     Write-Host "  myci-vcpkg-deploy.ps1 -Repo cppfw/vcpkg-repo -PortDir vcpkg/overlay/myport"
@@ -62,15 +66,15 @@ Write-Host "owner: $owner, repo: $repo"
 # clean if needed
 if (Test-Path -Path $repo) { Remove-Item -Recurse -Force -Path $repo }
 
+if (!$GitUsername) { error "MYCI_GIT_USERNAME is not set" }
 if (!$GitPassword) { error "MYCI_GIT_PASSWORD is not set" }
 
-# send the token as an Authorization header (not embedded in the URL) via
-# git's http.extraheader, which is the same mechanism actions/checkout uses;
-# this avoids relying on GIT_ASKPASS, which does not work reliably on windows
-$AuthHeader = "AUTHORIZATION: basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("x-access-token:$GitPassword"))
-
 Write-Host "clone vcpkg repo from github"
-git -c credential.helper= -c "http.extraheader=$AuthHeader" clone "https://github.com/$owner/$repo.git"
+# pass the password via GIT_ASKPASS instead of embedding it in the URL;
+# use an absolute path for the askpass script so git can resolve it
+$askpassPath = Join-Path (Resolve-Path $PSScriptRoot) "myci-git-askpass.ps1"
+$env:GIT_ASKPASS = $askpassPath.Replace("\", "/")
+git -c credential.helper= clone "https://$GitUsername@github.com/$owner/$repo.git"
 if ($LASTEXITCODE -ne 0) { error "'git clone' failed" }
 
 Write-Host "copy port files to the repo"
@@ -96,7 +100,7 @@ git add .
 git commit --message="update versions database"
 
 Write-Host "push vcpkg repo"
-git -c credential.helper= -c "http.extraheader=$AuthHeader" push
+git -c credential.helper= push
 if ($LASTEXITCODE -ne 0) { error "'git push' failed" }
 
 Pop-Location
