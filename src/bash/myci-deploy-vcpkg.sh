@@ -5,6 +5,7 @@ set -eo pipefail
 
 # Script for quick deployment to vcpkg github repo.
 
+script_dir="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/"
 source ${script_dir}myci-common.sh
 
 while [[ $# > 0 ]] ; do
@@ -38,7 +39,6 @@ while [[ $# > 0 ]] ; do
 	[[ $# > 0 ]] && shift;
 done
 
-SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "Deploying to vcpkg github repo"
 
@@ -60,7 +60,7 @@ rm -rf $repo
 [ ! -z "$MYCI_GIT_PASSWORD" ] || error "MYCI_GIT_PASSWORD is not set";
 
 echo "clone vcpkg repo from github"
-GIT_ASKPASS="${SCRIPT_DIR}/myci-git-askpass.sh" git -c credential.helper= clone https://$MYCI_GIT_USERNAME@github.com/$owner/$repo.git || error "'git clone' failed";
+GIT_ASKPASS="${script_dir}myci-git-askpass.sh" git -c credential.helper= clone https://$MYCI_GIT_USERNAME@github.com/$owner/$repo.git || error "'git clone' failed";
 
 echo "copy port files to the repo"
 mkdir -p $repo/ports
@@ -83,4 +83,4 @@ git add .
 git commit --message="update versions database"
 
 echo "push vcpkg repo"
-GIT_ASKPASS="${SCRIPT_DIR}/myci-git-askpass.sh" git -c credential.helper= push
+GIT_ASKPASS="${script_dir}myci-git-askpass.sh" git -c credential.helper= push
