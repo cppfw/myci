@@ -61,7 +61,7 @@ if (Test-Path -Path $repo) { Remove-Item -Recurse -Force -Path $repo }
 
 Write-Host "clone vcpkg repo from github"
 # pass the password via GIT_ASKPASS instead of embedding it in the URL
-$askpassPath = Join-Path $PSScriptRoot "myci-git-askpass.ps1"
+$askpassPath = Join-Path (Resolve-Path $PSScriptRoot) "myci-git-askpass.ps1"
 $env:GIT_ASKPASS = $askpassPath.Replace("\", "/")
 git clone "https://$GitUsername@github.com/$owner/$repo.git"
 if ($LASTEXITCODE -ne 0) { error "'git clone' failed" }
