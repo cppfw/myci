@@ -80,7 +80,9 @@ fi
 git commit --message="add new port"
 
 echo "update vcpkg repo versions database"
-vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./versions x-add-version --all
+# overwrite is intentional: re-running the deploy for an already-published
+# version renews the port files rather than refusing to publish them
+vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./versions x-add-version --all --overwrite-version
 
 echo "commit updated versions database"
 git add .
