@@ -11,7 +11,7 @@ on:
         - patch
         - any
       message:
-        description: 'Release message for patch, required for patch, ignored for any, will be added to debian/changelog'
+        description: 'Release message, required for patch (will be added to debian/changelog), ignored for any.'
         required: false
         type: string
   workflow_call:
@@ -24,7 +24,7 @@ on:
         - patch
         - any
       message:
-        description: 'Release message for patch, required for patch, ignored for any, will be added to debian/changelog'
+        description: 'Release message, required for patch (will be added to debian/changelog), ignored for any.'
         required: false
         type: string
     secrets:
@@ -32,8 +32,6 @@ on:
         required: true
 env:
   MYCI_GIT_PASSWORD: ${{ secrets.MYCI_GIT_PASSWORD }}
-  DEBEMAIL: ${{ vars.DEBEMAIL }}
-  DEBFULLNAME: ${{ vars.DEBFULLNAME }}
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -90,15 +88,11 @@ jobs:
             GIT_NAME=$(echo "$PROFILE" | jq -r '.name // empty')
           fi
           if [ -z "$GIT_EMAIL" ]; then
-            echo "no public email found for $ACTOR, falling back to DEBEMAIL variable"
-            GIT_EMAIL="$DEBEMAIL"
+            echo "ERROR: $ACTOR must provide a public email in their GitHub profile"
+            exit 1
           fi
           if [ -z "$GIT_NAME" ]; then
-            echo "no public name found for $ACTOR, falling back to DEBFULLNAME variable"
-            GIT_NAME="$DEBFULLNAME"
-          fi
-          if [ -z "$GIT_EMAIL" ] || [ -z "$GIT_NAME" ]; then
-            echo "ERROR: git identity could not be resolved; set DEBEMAIL/DEBFULLNAME repository variables"
+            echo "ERROR: $ACTOR must provide a public full name in their GitHub profile"
             exit 1
           fi
           echo "using git identity: $GIT_NAME <$GIT_EMAIL>"
