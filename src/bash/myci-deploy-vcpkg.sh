@@ -73,6 +73,10 @@ git config user.email "unknown@unknown.com"
 git config user.name "MYCI vcpkg deploy script"
 
 git add ports/
+if git diff --cached --quiet; then
+    echo "port files are unchanged, nothing to deploy"
+    exit 0
+fi
 git commit --message="add new port"
 
 echo "update vcpkg repo versions database"
@@ -80,6 +84,10 @@ vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./version
 
 echo "commit updated versions database"
 git add .
+if git diff --cached --quiet; then
+    echo "no changes to the versions database, nothing to push"
+    exit 0
+fi
 git commit --message="update versions database"
 
 echo "push vcpkg repo"
