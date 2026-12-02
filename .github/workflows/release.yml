@@ -25,10 +25,10 @@ on:
         required: false
         type: string
     secrets:
-      MYCI_GIT_PASSWORD:
+      MYCI_GIT_ACCESS_TOKEN:
         required: true
 env:
-  MYCI_GIT_PASSWORD: ${{ secrets.MYCI_GIT_PASSWORD }}
+  MYCI_GIT_PASSWORD: ${{ secrets.MYCI_GIT_ACCESS_TOKEN }}
 jobs:
   release:
     runs-on: ubuntu-latest
