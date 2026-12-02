@@ -86,6 +86,10 @@ vcpkg --x-builtin-ports-root=./ports --x-builtin-registry-versions-dir=./version
 
 echo "commit updated versions database"
 git add .
+if git diff --cached --quiet; then
+    echo "no changes to the versions database, nothing to push"
+    exit 0
+fi
 git commit --message="update versions database"
 
 echo "push vcpkg repo"
