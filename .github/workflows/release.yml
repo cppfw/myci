@@ -17,12 +17,9 @@ on:
   workflow_call:
     inputs:
       type:
-        description: 'Release type'
+        description: "Release type: 'patch' or 'any'"
         required: true
-        type: choice
-        options:
-        - patch
-        - any
+        type: string
       message:
         description: 'Release message, required for patch (will be added to debian/changelog), ignored for any.'
         required: false
