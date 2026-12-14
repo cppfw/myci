@@ -121,34 +121,36 @@ jobs:
           # those on non-main branches which have a corresponding open pull request
           found=0
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            ids=$(
+            # classify runs: tagged runs (triggered by the pushed release tag) vs untagged
+            classified=$(
               {
                 for status in in_progress queued; do
                   gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
                 done
               } | while read -r id branch; do
-                # skip runs triggered by a tag push (the head branch is the tag name)
                 if [ -n "$(git tag --list "$branch")" ]; then
-                  continue
+                  echo "tagged $id"
+                elif [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+                  # keep runs on non-main branches which have a corresponding open pull request
+                  echo "keep $id"
+                else
+                  echo "cancel $id"
                 fi
-                # keep runs on non-main branches which have a corresponding open pull request
-                if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
-                  continue
-                fi
-                echo "$id"
-              done | sort -u
+              done
             )
-            if [ -n "$ids" ]; then
-              found=1
-              for id in $ids; do
+            if echo "$classified" | grep -q '^tagged ' ; then
+              # the tagged run is registered, so the untagged run for the pushed main
+              # commit must be registered too, cancel it
+              for id in $(echo "$classified" | awk '$1 == "cancel" {print $2}'); do
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
+              found=1
               break
             fi
-            # the run for the pushed main commit may not be registered yet, retry
+            # the tagged run is not registered yet, retry
             sleep 10
           done
           if [ "$found" -eq 0 ]; then
-            echo "WARNING: no in-progress or queued untagged ci run found to cancel"
+            echo "WARNING: tagged ci run not found, untagged ci runs were not cancelled"
           fi
