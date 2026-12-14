@@ -113,6 +113,9 @@ jobs:
         run: |
           myci-release.sh
       - name: cancel untagged ci runs
+        # container jobs use sh (dash) as the default step shell, but the script
+        # below uses bash's lastpipe
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
