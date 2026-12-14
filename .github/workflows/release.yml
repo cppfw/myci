@@ -124,11 +124,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # the version bump pushed to main triggered an untagged ci run which is
-          # superseded by the tag-triggered one, cancel it if still running or queued
+          # superseded by the tag-triggered one; cancel all untagged ci runs except
+          # those on non-main branches which have a corresponding open pull request
           found=0
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            ids=$(gh run list --repo "${{ github.repository }}" --workflow ci --branch main --status in_progress --json databaseId --jq '.[].databaseId')
-            ids="$ids $(gh run list --repo "${{ github.repository }}" --workflow ci --branch main --status queued --json databaseId --jq '.[].databaseId')"
+            ids=""
+            for status in in_progress queued; do
+              while read -r id branch; do
+                # skip runs triggered by a tag push (the head branch is the tag name)
+                if [ -n "$(git tag --list "$branch")" ]; then
+                  continue
+                fi
+                # keep runs on non-main branches which have a corresponding open pull request
+                if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+                  continue
+                fi
+                ids="$ids $id"
+              done < <(gh run list --repo "${{ github.repository }}" --workflow ci --status $status --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"')
+            done
             ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
             if [ -n "$ids" ]; then
               found=1
