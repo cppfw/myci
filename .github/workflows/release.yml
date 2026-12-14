@@ -123,18 +123,23 @@ jobs:
           # superseded by the tag-triggered one; cancel all untagged ci runs except
           # those on non-main branches which have a corresponding open pull request
           found=0
+          # the version bump commit is the head of the workspace repository: the
+          # release step above has committed and pushed it to main, the untagged
+          # ci run triggered by that push is recognised by its sha
+          version_bump_commit=$(git rev-parse HEAD)
           # enable lastpipe so that the while loop below runs in the current shell
-          # (job control is disabled in the step shell) and the tagged_run_found
-          # flag and ids collected in it are visible after the pipeline
+          # (job control is disabled in the step shell) and the flags and ids
+          # collected in it are visible after the pipeline
           shopt -s lastpipe
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             tagged_run_found=false
+            version_bump_commit_found=false
             ids=""
             {
               for status in in_progress queued; do
-                gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
+                gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch,headSha --jq '.[] | "\(.databaseId) \(.headBranch) \(.headSha)"'
               done
-            } | while read -r id branch; do
+            } | while read -r id branch sha; do
               # skip runs triggered by a tag push (the head branch is the tag name)
               if [ -n "$(git tag --list "$branch")" ]; then
                 tagged_run_found=true
@@ -145,6 +150,11 @@ jobs:
                 continue
               fi
               ids="$ids $id"
+              # remember that the untagged ci run for the version bump commit has
+              # been found and will be cancelled below
+              if [ "$sha" = "$version_bump_commit" ]; then
+                version_bump_commit_found=true
+              fi
             done
             ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
             if [ -n "$ids" ]; then
@@ -153,9 +163,10 @@ jobs:
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
-              # exit the loop only if the tagged run was found, otherwise the run
-              # for the pushed main commit may not be registered yet, retry
-              if [ "$tagged_run_found" = "true" ]; then
+              # exit the loop only if the tagged run and the run for the version
+              # bump commit were both found, otherwise the run for the pushed main
+              # commit may not be registered yet, retry
+              if [ "$tagged_run_found" = "true" ] && [ "$version_bump_commit_found" = "true" ]; then
                 break
               fi
             fi
