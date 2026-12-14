@@ -33,6 +33,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     name: make ${{ inputs.type }}
+    # actions: write is needed to cancel the superseded untagged ci run
+    # after the release tag is pushed (see the cancel untagged ci runs step)
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: true
       matrix:
@@ -54,7 +59,7 @@ jobs:
         if: ${{ github.repository == 'cppfw/myci' }}
         run: |
           apt --quiet update --yes
-          apt --quiet install --yes make git devscripts curl jq
+          apt --quiet install --yes make git devscripts curl jq gh
       - name: add cppfw deb repo
         if: ${{ github.repository != 'cppfw/myci' }}
         uses: myci-actions/add-deb-repo@main
@@ -62,7 +67,7 @@ jobs:
           repo: deb https://gagis.hopto.org/repo/cppfw/${{ matrix.os }} ${{ matrix.codename }} main
           repo-name: cppfw
           keys-asc: https://gagis.hopto.org/repo/cppfw/pubkey.gpg
-          install: myci git curl jq
+          install: myci git curl jq gh
       - name: git clone
         uses: myci-actions/checkout@main
         with:
@@ -107,3 +112,52 @@ jobs:
         if: ${{ inputs.type == 'any' }}
         run: |
           myci-release.sh
+      - name: cancel untagged ci runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # the version bump pushed to main triggered an untagged ci run which is
+          # superseded by the tag-triggered one; cancel all untagged ci runs except
+          # those on non-main branches which have a corresponding open pull request
+          found=0
+          # enable lastpipe so that the while loop below runs in the current shell
+          # (job control is disabled in the step shell) and the tagged_run_found
+          # flag and ids collected in it are visible after the pipeline
+          shopt -s lastpipe
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            tagged_run_found=false
+            ids=""
+            {
+              for status in in_progress queued; do
+                gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
+              done
+            } | while read -r id branch; do
+              # skip runs triggered by a tag push (the head branch is the tag name)
+              if [ -n "$(git tag --list "$branch")" ]; then
+                tagged_run_found=true
+                continue
+              fi
+              # keep runs on non-main branches which have a corresponding open pull request
+              if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+                continue
+              fi
+              ids="$ids $id"
+            done
+            ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
+            if [ -n "$ids" ]; then
+              found=1
+              for id in $ids; do
+                echo "cancelling ci run $id"
+                gh run cancel "$id" --repo "${{ github.repository }}" || true
+              done
+              # exit the loop only if the tagged run was found, otherwise the run
+              # for the pushed main commit may not be registered yet, retry
+              if [ "$tagged_run_found" = "true" ]; then
+                break
+              fi
+            fi
+            sleep 10
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "WARNING: no in-progress or queued untagged ci run found to cancel"
+          fi
