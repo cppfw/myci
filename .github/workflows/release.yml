@@ -120,10 +120,6 @@ jobs:
           # superseded by the tag-triggered one; cancel all untagged ci runs except
           # those on non-main branches which have a corresponding open pull request
           found=0
-          # the while loop below is piped so it runs in a subshell, the flag is kept
-          # in a file to be visible outside of it
-          tagged_flag_file=$(mktemp)
-          echo "false" > "$tagged_flag_file"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             ids=$(
               {
@@ -133,7 +129,6 @@ jobs:
               } | while read -r id branch; do
                 # skip runs triggered by a tag push (the head branch is the tag name)
                 if [ -n "$(git tag --list "$branch")" ]; then
-                  echo "true" > "$tagged_flag_file"
                   continue
                 fi
                 # keep runs on non-main branches which have a corresponding open pull request
@@ -149,15 +144,11 @@ jobs:
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
-            fi
-            # exit the loop only if the tagged run was found, otherwise the run for
-            # the pushed main commit may not be registered yet, retry
-            if [ "$(cat "$tagged_flag_file")" = "true" ]; then
               break
             fi
+            # the run for the pushed main commit may not be registered yet, retry
             sleep 10
           done
-          rm -f "$tagged_flag_file"
           if [ "$found" -eq 0 ]; then
             echo "WARNING: no in-progress or queued untagged ci run found to cancel"
           fi
