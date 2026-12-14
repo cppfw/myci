@@ -150,12 +150,11 @@ jobs:
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
-            fi
-            # exit the loop only if the tagged run was found and at least one
-            # untagged run was cancelled, otherwise nothing was cancelled and the
-            # run for the pushed main commit may not be registered yet, retry
-            if [ "$tagged_run_found" = "true" ] && [ -n "$ids" ]; then
-              break
+              # exit the loop only if the tagged run was found, otherwise the run
+              # for the pushed main commit may not be registered yet, retry
+              if [ "$tagged_run_found" = "true" ]; then
+                break
+              fi
             fi
             sleep 10
           done
