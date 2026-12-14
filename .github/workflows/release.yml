@@ -120,42 +120,44 @@ jobs:
           # superseded by the tag-triggered one; cancel all untagged ci runs except
           # those on non-main branches which have a corresponding open pull request
           found=0
+          # the while loop below is piped so it runs in a subshell, the flag is kept
+          # in a file to be visible outside of it
+          tagged_flag_file=$(mktemp)
+          echo "false" > "$tagged_flag_file"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            runs=$(
+            ids=$(
               {
                 for status in in_progress queued; do
                   gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
                 done
-              }
-            )
-            tagged_run_found=false
-            for branch in $(echo "$runs" | cut -d' ' -f2 | sort -u); do
-              if [ -n "$(git tag --list "$branch")" ]; then
-                tagged_run_found=true
-              fi
-            done
-            if [ "$tagged_run_found" = "true" ]; then
-              # the tagged run is registered, so the untagged run for the pushed main
-              # commit must be registered too, cancel all untagged runs except those
-              # on non-main branches with a corresponding open pull request
-              echo "$runs" | while read -r id branch; do
+              } | while read -r id branch; do
                 # skip runs triggered by a tag push (the head branch is the tag name)
                 if [ -n "$(git tag --list "$branch")" ]; then
+                  echo "true" > "$tagged_flag_file"
                   continue
                 fi
                 # keep runs on non-main branches which have a corresponding open pull request
                 if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
                   continue
                 fi
+                echo "$id"
+              done | sort -u
+            )
+            if [ -n "$ids" ]; then
+              found=1
+              for id in $ids; do
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
-              found=1
+            fi
+            # exit the loop only if the tagged run was found, otherwise the run for
+            # the pushed main commit may not be registered yet, retry
+            if [ "$(cat "$tagged_flag_file")" = "true" ]; then
               break
             fi
-            # the tagged run is not registered yet, retry
             sleep 10
           done
+          rm -f "$tagged_flag_file"
           if [ "$found" -eq 0 ]; then
-            echo "WARNING: tagged ci run not found, untagged ci runs were not cancelled"
+            echo "WARNING: no in-progress or queued untagged ci run found to cancel"
           fi
