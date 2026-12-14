@@ -1,3 +1,9 @@
+myci (0.1.235) unstable; urgency=medium
+
+  * improve release workflow
+
+ -- Ivan Gagis <igagis@gmail.com>  Mon, 14 Dec 2026 12:09:37 +0000
+
 myci (0.1.234) unstable; urgency=medium
 
   * test
