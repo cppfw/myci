@@ -121,32 +121,42 @@ jobs:
           # those on non-main branches which have a corresponding open pull request
           found=0
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            ids=$(
+            runs=$(
               {
                 for status in in_progress queued; do
                   gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
                 done
-              } | while read -r id branch; do
-                # skip runs triggered by a tag push (the head branch is the tag name)
-                if [ -n "$(git tag --list "$branch")" ]; then
-                  continue
-                fi
-                # keep runs on non-main branches which have a corresponding open pull request
-                if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
-                  continue
-                fi
-                echo "$id"
-              done | sort -u
+              }
             )
+            # the loop reads from a herestring rather than a pipe so that it runs
+            # in the current shell and can raise the tagged_run_found flag
+            tagged_run_found=false
+            ids=""
+            while read -r id branch; do
+              # skip runs triggered by a tag push (the head branch is the tag name)
+              if [ -n "$(git tag --list "$branch")" ]; then
+                tagged_run_found=true
+                continue
+              fi
+              # keep runs on non-main branches which have a corresponding open pull request
+              if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+                continue
+              fi
+              ids="$ids $id"
+            done <<< "$runs"
+            ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
             if [ -n "$ids" ]; then
               found=1
               for id in $ids; do
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
+            fi
+            # exit the loop only if the tagged run was found, otherwise the run for
+            # the pushed main commit may not be registered yet, retry
+            if [ "$tagged_run_found" = "true" ]; then
               break
             fi
-            # the run for the pushed main commit may not be registered yet, retry
             sleep 10
           done
           if [ "$found" -eq 0 ]; then
