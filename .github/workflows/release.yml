@@ -33,6 +33,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     name: make ${{ inputs.type }}
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: true
       matrix:
@@ -107,3 +110,37 @@ jobs:
         if: ${{ inputs.type == 'any' }}
         run: |
           myci-release.sh
+      - name: cancel untagged ci runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # the version bump pushed to main triggered an untagged ci run which is
+          # superseded by the tag-triggered one, cancel it if still running or queued
+          found=0
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            ids=$(curl --fail --silent --show-error \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs?event=push&branch=main&status=in_progress&per_page=100" | jq -r '.workflow_runs[] | select(.name == "ci") | .id')
+            ids="$ids $(curl --fail --silent --show-error \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs?event=push&branch=main&status=queued&per_page=100" | jq -r '.workflow_runs[] | select(.name == "ci") | .id')"
+            ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
+            if [ -n "$ids" ]; then
+              found=1
+              for id in $ids; do
+                echo "cancelling ci run $id"
+                curl --fail --silent --show-error -X POST \
+                  --header "Authorization: Bearer $GH_TOKEN" \
+                  --header "Accept: application/vnd.github+json" \
+                  "https://api.github.com/repos/${{ github.repository }}/actions/runs/$id/cancel" || true
+              done
+              break
+            fi
+            # the run for the pushed main commit may not be registered yet, retry
+            sleep 10
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "WARNING: no in-progress or queued untagged ci run found to cancel"
+          fi
