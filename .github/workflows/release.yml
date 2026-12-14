@@ -120,21 +120,18 @@ jobs:
           # superseded by the tag-triggered one; cancel all untagged ci runs except
           # those on non-main branches which have a corresponding open pull request
           found=0
+          # enable lastpipe so that the while loop below runs in the current shell
+          # (job control is disabled in the step shell) and the tagged_run_found
+          # flag and ids collected in it are visible after the pipeline
+          shopt -s lastpipe
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            runs=$(
-              {
-                for status in in_progress queued; do
-                  gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
-                done
-              }
-            )
-            # the loop reads from a herestring rather than a pipe so that it runs
-            # in the current shell and can raise the tagged_run_found flag
             tagged_run_found=false
             ids=""
-            while read -r id branch; do
-              # an empty herestring still feeds a single empty line to the loop
-              [ -n "$id" ] || continue
+            {
+              for status in in_progress queued; do
+                gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
+              done
+            } | while read -r id branch; do
               # skip runs triggered by a tag push (the head branch is the tag name)
               if [ -n "$(git tag --list "$branch")" ]; then
                 tagged_run_found=true
@@ -145,7 +142,7 @@ jobs:
                 continue
               fi
               ids="$ids $id"
-            done <<< "$runs"
+            done
             ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
             if [ -n "$ids" ]; then
               found=1
@@ -154,9 +151,10 @@ jobs:
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
             fi
-            # exit the loop only if the tagged run was found, otherwise the run for
-            # the pushed main commit may not be registered yet, retry
-            if [ "$tagged_run_found" = "true" ]; then
+            # exit the loop only if the tagged run was found and at least one
+            # untagged run was cancelled, otherwise nothing was cancelled and the
+            # run for the pushed main commit may not be registered yet, retry
+            if [ "$tagged_run_found" = "true" ] && [ -n "$ids" ]; then
               break
             fi
             sleep 10
