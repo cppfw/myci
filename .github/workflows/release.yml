@@ -33,6 +33,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     name: make ${{ inputs.type }}
+    # actions: write is needed to cancel the superseded untagged ci run
+    # after the release tag is pushed (see the cancel untagged ci runs step)
     permissions:
       actions: write
       contents: read
@@ -66,6 +68,13 @@ jobs:
           repo-name: cppfw
           keys-asc: https://gagis.hopto.org/repo/cppfw/pubkey.gpg
           install: myci git curl jq
+      - name: install gh
+        run: |
+          mkdir -p -m 755 /etc/apt/keyrings
+          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
+          apt --quiet update --yes
+          apt --quiet install --yes gh
       - name: git clone
         uses: myci-actions/checkout@main
         with:
@@ -118,23 +127,14 @@ jobs:
           # superseded by the tag-triggered one, cancel it if still running or queued
           found=0
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            ids=$(curl --fail --silent --show-error \
-              --header "Authorization: Bearer $GH_TOKEN" \
-              --header "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/runs?event=push&branch=main&status=in_progress&per_page=100" | jq -r '.workflow_runs[] | select(.name == "ci") | .id')
-            ids="$ids $(curl --fail --silent --show-error \
-              --header "Authorization: Bearer $GH_TOKEN" \
-              --header "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/runs?event=push&branch=main&status=queued&per_page=100" | jq -r '.workflow_runs[] | select(.name == "ci") | .id')"
+            ids=$(gh run list --repo "${{ github.repository }}" --workflow ci --branch main --status in_progress --json databaseId --jq '.[].databaseId')
+            ids="$ids $(gh run list --repo "${{ github.repository }}" --workflow ci --branch main --status queued --json databaseId --jq '.[].databaseId')"
             ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
             if [ -n "$ids" ]; then
               found=1
               for id in $ids; do
                 echo "cancelling ci run $id"
-                curl --fail --silent --show-error -X POST \
-                  --header "Authorization: Bearer $GH_TOKEN" \
-                  --header "Accept: application/vnd.github+json" \
-                  "https://api.github.com/repos/${{ github.repository }}/actions/runs/$id/cancel" || true
+                gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
               break
             fi
