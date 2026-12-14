@@ -133,6 +133,8 @@ jobs:
             tagged_run_found=false
             ids=""
             while read -r id branch; do
+              # an empty herestring still feeds a single empty line to the loop
+              [ -n "$id" ] || continue
               # skip runs triggered by a tag push (the head branch is the tag name)
               if [ -n "$(git tag --list "$branch")" ]; then
                 tagged_run_found=true
