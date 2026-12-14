@@ -121,27 +121,32 @@ jobs:
           # those on non-main branches which have a corresponding open pull request
           found=0
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            # classify runs: tagged runs (triggered by the pushed release tag) vs untagged
-            classified=$(
+            runs=$(
               {
                 for status in in_progress queued; do
                   gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
                 done
-              } | while read -r id branch; do
-                if [ -n "$(git tag --list "$branch")" ]; then
-                  echo "tagged $id"
-                elif [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
-                  # keep runs on non-main branches which have a corresponding open pull request
-                  echo "keep $id"
-                else
-                  echo "cancel $id"
-                fi
-              done
+              }
             )
-            if echo "$classified" | grep -q '^tagged ' ; then
+            tagged_run_found=false
+            for branch in $(echo "$runs" | cut -d' ' -f2 | sort -u); do
+              if [ -n "$(git tag --list "$branch")" ]; then
+                tagged_run_found=true
+              fi
+            done
+            if [ "$tagged_run_found" = "true" ]; then
               # the tagged run is registered, so the untagged run for the pushed main
-              # commit must be registered too, cancel it
-              for id in $(echo "$classified" | awk '$1 == "cancel" {print $2}'); do
+              # commit must be registered too, cancel all untagged runs except those
+              # on non-main branches with a corresponding open pull request
+              echo "$runs" | while read -r id branch; do
+                # skip runs triggered by a tag push (the head branch is the tag name)
+                if [ -n "$(git tag --list "$branch")" ]; then
+                  continue
+                fi
+                # keep runs on non-main branches which have a corresponding open pull request
+                if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+                  continue
+                fi
                 echo "cancelling ci run $id"
                 gh run cancel "$id" --repo "${{ github.repository }}" || true
               done
