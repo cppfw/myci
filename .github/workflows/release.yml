@@ -121,9 +121,12 @@ jobs:
           # those on non-main branches which have a corresponding open pull request
           found=0
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            ids=""
-            for status in in_progress queued; do
-              while read -r id branch; do
+            ids=$(
+              {
+                for status in in_progress queued; do
+                  gh run list --repo "${{ github.repository }}" --workflow ci --status "$status" --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
+                done
+              } | while read -r id branch; do
                 # skip runs triggered by a tag push (the head branch is the tag name)
                 if [ -n "$(git tag --list "$branch")" ]; then
                   continue
@@ -132,10 +135,9 @@ jobs:
                 if [ "$branch" != "main" ] && [ -n "$(gh pr list --repo "${{ github.repository }}" --head "$branch" --state open --json number --jq '.[].number')" ]; then
                   continue
                 fi
-                ids="$ids $id"
-              done < <(gh run list --repo "${{ github.repository }}" --workflow ci --status $status --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"')
-            done
-            ids=$(echo "$ids" | tr ' ' '\n' | sed '/^$/d' | sort -u)
+                echo "$id"
+              done | sort -u
+            )
             if [ -n "$ids" ]; then
               found=1
               for id in $ids; do
